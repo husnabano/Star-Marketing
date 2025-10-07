@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Door Price Calculator</title>
+<link rel="manifest" href="manifest.json" />
+<style>
+  :root{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;sans-serif}
+  body{margin:0;background:#f6f7fb;color:#111;display:flex;flex-direction:column;min-height:100vh}
+  header{background:#1e88e5;color:#fff;padding:14px 16px;font-size:18px;font-weight:600}
+  main{padding:14px;flex:1;display:flex;flex-direction:column;gap:12px}
+  .row{display:flex;gap:8px}
+  input[type=number], input[type=text]{flex:1;padding:10px;border:1px solid #d6d9e6;border-radius:8px;font-size:16px}
+  label{font-size:13px;color:#444;margin-bottom:6px}
+  .controls{display:flex;gap:8px;flex-wrap:wrap}
+  button{background:#1e88e5;color:#fff;border:none;padding:10px 12px;border-radius:10px;font-weight:600}
+  button.ghost{background:#fff;color:#1e88e5;border:1px solid #cfe5ff}
+  table{width:100%;border-collapse:collapse;margin-top:6px;font-size:14px}
+  th,td{padding:8px;border-bottom:1px solid #eee;text-align:left}
+  th{background:#fafbff;font-weight:700}
+  .summary{background:#fff;padding:12px;border-radius:10px;box-shadow:0 2px 6px rgba(20,30,60,0.04)}
+  .small{font-size:13px;color:#666}
+  .flex-between{display:flex;justify-content:space-between;align-items:center}
+  footer{padding:12px;text-align:center;font-size:13px;color:#666}
+  @media(min-width:700px){main{max-width:800px;margin:0 auto}}
+</style>
+</head>
+<body>
+<header>Door Price Calculator</header>
+<main>
+  <div class="summary">
+    <div class="row" style="gap:12px">
+      <div style="flex:1">
+        <label>Height (inches)</label>
+        <input id="height" type="number" placeholder="e.g. 72" min="0" />
+      </div>
+      <div style="flex:1">
+        <label>Width (inches)</label>
+        <input id="width" type="number" placeholder="e.g. 24" min="0" />
+      </div>
+      <div style="width:110px">
+        <label>Quantity</label>
+        <input id="qty" type="number" value="1" min="1" />
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:8px">
+      <div style="flex:1">
+        <label>Rate (₹ per sft)</label>
+        <input id="rate" type="number" value="95" min="0" />
+      </div>
+      <div style="width:140px">
+        <label>PF per door (₹)</label>
+        <input id="pf" type="number" value="25" min="0" />
+      </div>
+      <div style="width:120px;display:flex;align-items:flex-end;">
+        <button id="addItemBtn">Add Item</button>
+      </div>
+    </div>
+    <div style="margin-top:10px" class="small">Note: sft per door = (H × W) ÷ 144. Amount = total sft × rate. PF total = qty × PF.</div>
+  </div>
+
+  <div style="background:#fff;padding:10px;border-radius:10px;box-shadow:0 2px 6px rgba(20,30,60,0.04)">
+    <div class="flex-between">
+      <strong>Order Items</strong>
+      <div>
+        <button class="ghost" id="clearBtn">Clear</button>
+        <button id="downloadCsv">Download CSV</button>
+      </div>
+    </div>
+
+    <table id="itemsTable" aria-live="polite">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Size (H×W)</th>
+          <th>Qty</th>
+          <th>SFT/door</th>
+          <th>Total SFT</th>
+          <th>Amount (SFT×Rate)</th>
+          <th>PF Total</th>
+          <th>Row Total</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="itemsBody">
+        <tr><td colspan="9" class="small">No items yet — add one above.</td></tr>
+      </tbody>
+    </table>
+
+    <div style="margin-top:10px;display:flex;gap:10px;flex-direction:column">
+      <div class="flex-between small">
+        <div>Grand Total SFT</div>
+        <div id="grandSft">0.00</div>
+      </div>
+      <div class="flex-between small">
+        <div>Grand Amount (SFT×Rate)</div>
+        <div id="grandAmount">₹0.00</div>
+      </div>
+      <div class="flex-between small">
+        <div>Grand PF</div>
+        <div id="grandPf">₹0.00</div>
+      </div>
+      <hr/>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Grand Total</strong>
+        <strong id="grandTotal">₹0.00</strong>
+      </div>
+    </div>
+  </div>
+
+</main>
+<footer>Tip: On Android Chrome / iPhone Safari → use "Add to Home Screen" to install.</footer>
+
+<script>
+(() => {
+  const items = [];
+  const body = document.getElementById('itemsBody');
+  const grandSftEl = document.getElementById('grandSft');
+  const grandAmountEl = document.getElementById('grandAmount');
+  const grandPfEl = document.getElementById('grandPf');
+  const grandTotalEl = document.getElementById('grandTotal');
+
+  function fmt(n, dec=2){
+    return Number.isFinite(n) ? n.toFixed(dec) : '0.00';
+  }
+
+  function calcSftPerDoor(h,w){
+    if(!h || !w) return 0;
+    return (h * w) / 144;
+  }
+
+  function render(){
+    body.innerHTML = '';
+    if(items.length === 0){
+      body.innerHTML = '<tr><td colspan="9" class="small">No items yet — add one above.</td></tr>';
+    } else {
+      items.forEach((it, idx) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${idx+1}</td>
+          <td>${it.h}×${it.w}</td>
+          <td>${it.qty}</td>
+          <td>${fmt(it.sftPerDoor)}</td>
+          <td>${fmt(it.totalSft)}</td>
+          <td>₹${fmt(it.amount)}</td>
+          <td>₹${fmt(it.pfTotal)}</td>
+          <td>₹${fmt(it.rowTotal)}</td>
+          <td><button data-index="${idx}" class="removeBtn ghost" style="padding:6px;border-radius:6px">Delete</button></td>
+        `;
+        body.appendChild(tr);
+      });
+    }
+    // totals
+    const grandSft = items.reduce((s,i)=>s+i.totalSft,0);
+    const grandAmount = items.reduce((s,i)=>s+i.amount,0);
+    const grandPf = items.reduce((s,i)=>s+i.pfTotal,0);
+    const grandTotal = grandAmount + grandPf;
+
+    grandSftEl.textContent = fmt(grandSft);
+    grandAmountEl.textContent = '₹' + fmt(grandAmount);
+    grandPfEl.textContent = '₹' + fmt(grandPf);
+    grandTotalEl.textContent = '₹' + fmt(grandTotal);
+
+    // attach delete handlers
+    document.querySelectorAll('.removeBtn').forEach(btn=>{
+      btn.addEventListener('click', e=>{
+        const i = Number(e.currentTarget.dataset.index);
+        items.splice(i,1);
+        render();
+      });
+    });
+  }
+
+  document.getElementById('addItemBtn').addEventListener('click', ()=>{
+    const h = Number(document.getElementById('height').value);
+    const w = Number(document.getElementById('width').value);
+    const qty = Number(document.getElementById('qty').value) || 0;
+    const rate = Number(document.getElementById('rate').value) || 0;
+    const pf = Number(document.getElementById('pf').value) || 0;
+
+    if(!h || !w || !qty){
+      alert('Please enter Height, Width and Quantity.');
+      return;
+    }
+    const sftPerDoor = calcSftPerDoor(h,w);
+    const totalSft = sftPerDoor * qty;
+    const amount = totalSft * rate;
+    const pfTotal = pf * qty;
+    const rowTotal = amount + pfTotal;
+
+    items.push({
+      h,w,qty,rate,pf,
+      sftPerDoor,totalSft,amount,pfTotal,rowTotal
+    });
+
+    // clear small fields if you want
+    document.getElementById('height').value = '';
+    document.getElementById('width').value = '';
+    document.getElementById('qty').value = 1;
+
+    render();
+  });
+
+  document.getElementById('clearBtn').addEventListener('click', ()=>{
+    if(!confirm('Clear all items?')) return;
+    items.length = 0;
+    render();
+  });
+
+  document.getElementById('downloadCsv').addEventListener('click', ()=>{
+    if(items.length===0){ alert('No items to download'); return; }
+    const hdr = ['#','Height','Width','Qty','SFT/door','Total SFT','Amount','PF Total','Row Total'];
+    const rows = items.map((it,i)=>[
+      i+1,it.h,it.w,it.qty,fmt(it.sftPerDoor),fmt(it.totalSft),fmt(it.amount),fmt(it.pfTotal),fmt(it.rowTotal)
+    ]);
+    const csv = [hdr.join(','), ...rows.map(r=>r.join(','))].join('\\n');
+    const blob = new Blob([csv], {type:'text/csv'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'door-order.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  // initial
+  render();
+})();
+</script>
+</body>
+</html>
